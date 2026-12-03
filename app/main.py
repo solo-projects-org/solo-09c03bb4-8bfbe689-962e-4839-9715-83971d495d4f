@@ -15,12 +15,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app import config, models, seed, services
+from app import config, models, seed, services, closing
 from app.database import get_db, init_db
 from app.domain import ApiError, rules_map
 from app.schemas import (
     BackfillIn,
     ClaimIn,
+    ClosingOpenIn,
     CorrectIn,
     ImportBundleIn,
     ImportResponsesIn,
@@ -83,6 +84,7 @@ def root() -> dict[str, Any]:
         "docs": "/docs",
         "health": "/health",
         "trial": "python scripts/trial.py（或 bash scripts/trial_requests.sh）",
+        "closing_trial": "python scripts/closing_trial.py（或 bash scripts/closing_requests.sh）",
     }
 
 
@@ -179,6 +181,38 @@ def qc_correct(body: CorrectIn, db: Session = Depends(get_db)) -> dict[str, Any]
 def backfill(body: BackfillIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     """凭领单凭据回填；路径前题领单后改过或本题已填一律退回。"""
     return services.backfill(db, body)
+
+
+# --------------------------------------------------------------------------- #
+# 收尾：按题开批 / 结批（三分类不可变报告）
+# --------------------------------------------------------------------------- #
+@app.post("/api/closing/batches/open", tags=["closing"])
+def closing_open(body: ClosingOpenIn, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """按题开批：锁定应答未答户、整条跳题路径与答案变更流水起点。"""
+    return closing.open_batch(db, body)
+
+
+@app.post("/api/closing/batches/{batch_no}/close", tags=["closing"])
+def closing_close(batch_no: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """结批：沿开批路径逐笔回放流水，输出三分类报告并冻结；已成功则返回原报告。"""
+    return closing.close_batch(db, batch_no)
+
+
+@app.get("/api/closing/batches/{batch_no}", tags=["closing"])
+def closing_get(batch_no: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """凭批号查询开批锁定物与（已结批的）原报告。"""
+    return closing.get_batch(db, batch_no)
+
+
+@app.get("/api/closing/batches", tags=["closing"])
+def closing_list(
+    question_id: str | None = None,
+    status: str | None = None,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """列出收尾批次（可按题目/状态过滤），含已结批报告的分类计数。"""
+    return closing.list_batches(db, question_id=question_id, status=status, limit=limit)
 
 
 # --------------------------------------------------------------------------- #

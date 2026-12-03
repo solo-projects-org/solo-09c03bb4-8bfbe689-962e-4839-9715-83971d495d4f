@@ -17,4 +17,4 @@ AUTO_SEED = os.getenv("AUTO_SEED", "1") == "1"
 ALLOW_RESET = os.getenv("ALLOW_RESET", "1") == "1"
 
 API_TITLE = "供暖调查跳题补访 API"
-API_VERSION = "1.0.0"
+API_VERSION = "1.1.0"

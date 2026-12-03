@@ -1,4 +1,4 @@
-"""ORM 模型：题目、跳题规则、匿名户、答卷（当前值）、更正审计、领单批次、回填凭据。"""
+"""ORM 模型：题目、跳题规则、匿名户、答卷（当前值）、更正审计、领单批次、回填凭据、收尾结批。"""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -142,3 +142,36 @@ class FollowupTicket(Base):
     backfill_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     reject_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     reject_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ClosingBatch(Base):
+    """按题收尾批次（开批锁定 -> 结批生成不可变三分类报告）。
+
+    开批时把『该答未答户』队列、整条跳题路径（含触发选项）与答案变更流水
+    起点（answer_audit 最大 id）写入 lock_json；结批时只回放流水起点之后、
+    队列户在锁定路径上的审计，生成三分类报告并整体写入 report_json。
+    报告一旦落库即为不可变快照：凭批号查询或再次结批都返回同一份，
+    之后换规则、改答案、重启服务均不改变。结批失败置 status=failed 并记录
+    last_error，允许重试；成功后 status=closed，不再重算。
+    """
+
+    __tablename__ = "closing_batches"
+
+    batch_no: Mapped[str] = mapped_column(String(40), primary_key=True)  # CB-<hex12>
+    question_id: Mapped[str] = mapped_column(String(32), index=True)
+    question_title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    operator: Mapped[str] = mapped_column(String(128), default="统计员")
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    opened_at: Mapped[str] = mapped_column(String(40), default=utc_now_iso)
+    # open=已开批待结批；failed=上次结批失败可重试；closed=报告已生成且不可变
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    cohort_count: Mapped[int] = mapped_column(Integer, default=0)
+    # 开批瞬间 answer_audit.id 的高水位；回放只看 id > audit_start_seq 的流水
+    audit_start_seq: Mapped[int] = mapped_column(Integer, default=0)
+    lock_json: Mapped[str] = mapped_column(Text, default="{}")
+    report_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    report_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    close_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    closed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_failed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)

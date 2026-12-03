@@ -74,5 +74,13 @@ class BackfillIn(BaseModel):
     investigator: str | None = None
 
 
+class ClosingOpenIn(BaseModel):
+    """按题开批：锁定该题当前『该答未答户』、整条跳题路径与变更流水起点。"""
+
+    question_id: str = Field(min_length=1, max_length=32)
+    operator: str | None = Field(default=None, max_length=128)
+    note: str | None = None
+
+
 # 供脚本/文档参考的响应示例类型（不强制校验）
 JsonDict = dict[str, Any]

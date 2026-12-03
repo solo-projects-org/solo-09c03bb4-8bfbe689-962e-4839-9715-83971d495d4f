@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """交付前自测：在临时 SQLite 上用 FastAPI TestClient 完整演练
 『导入 -> 领单 -> 质检更正 -> 按新答案出名单 -> 凭据回填（三类结局）』，
-并对跳题判定做单元级断言。不依赖网络与 Docker。
+以及收尾『按题开批 -> 期间更正/回填 -> 逐笔回放结批三分类 -> 幂等复查 /
+失败重试 / 换规则与改答案后报告不变』，并对跳题判定做单元级断言。
+不依赖网络与 Docker。
 
 运行：
     /workspace/.venv/bin/python scripts/selftest.py
@@ -270,6 +272,146 @@ def main() -> int:
     n_q04 = db2.query(models.Answer).filter_by(household_id="HH-002", question_id="Q04").one()
     check("新数据库会话可读到回填结果（SQLite 持久化）", n_q04.value == "pending")
     db2.close()
+
+    # ------------------------------------------------------------------ #
+    # G. 收尾开批 / 结批：锁定 -> 期间变更 -> 逐笔回放三分类 -> 幂等/不可变/重试
+    # ------------------------------------------------------------------ #
+    section("G. 收尾按题开批与结批（三分类报告）")
+    r = client.post("/api/admin/reset-demo")
+    check("G0 重置回标准种子库", r.status_code == 200 and r.json()["answers"] == 53, r.text)
+
+    # 领 Q04 取得 HH-002 凭据（种子两户）
+    claim = client.post("/api/followups/claim", json={"question_id": "Q04", "investigator": "自测员"})
+    c2 = next(i["credential"] for i in claim.json()["items"] if i["household_id"] == "HH-002")
+
+    # 导入一户全程无变更的路径命中漏答户 HH-020（用于『该答未答 + 两项留空』）
+    r = client.post("/api/admin/import/responses", json={
+        "households": [{"id": "HH-020", "anon_label": "匿名户-020"}],
+        "answers": [
+            {"household_id": "HH-020", "question_id": "Q01", "value": "central"},
+            {"household_id": "HH-020", "question_id": "Q02", "value": "meter"},
+            {"household_id": "HH-020", "question_id": "Q03", "value": "faulty"},
+        ],
+    })
+    check("G1 导入 HH-020 路径答案 3 条", r.status_code == 200
+          and r.json()["import"]["answers_inserted"] == 3, r.text)
+
+    r = client.post("/api/closing/batches/open",
+                    json={"question_id": "Q04", "operator": "统计员-赵", "note": "供暖收尾第一批"})
+    check("G2 开批 200 且批号 CB- 前缀", r.status_code == 200
+          and r.json()["batch"]["batch_no"].startswith("CB-"), r.text)
+    open_body = r.json()
+    bno = open_body["batch"]["batch_no"]
+    start_seq = open_body["batch"]["audit_start_seq"]
+    check("G3 锁定队列=HH-002/HH-010/HH-020（3 户）",
+          [c["household_id"] for c in open_body["lock"]["cohort"]] == ["HH-002", "HH-010", "HH-020"],
+          str(open_body["lock"]["cohort"]))
+    check("G4 锁定整条路径与触发边 [Q04:faulty,Q03:meter,Q02:central]",
+          open_body["lock"]["path_question_ids"] == ["Q04", "Q03", "Q02", "Q01"]
+          and [(e["target_question_id"], e["trigger_option"]) for e in open_body["lock"]["locked_edges"]]
+          == [("Q04", "faulty"), ("Q03", "meter"), ("Q02", "central")],
+          str(open_body["lock"]["locked_edges"]))
+    check("G5 流水起点=56（53 种子+3 新户）", start_seq == 56, f"start={start_seq}")
+    check("G6 不存在题目开批 -> 404 QUESTION_NOT_FOUND",
+          client.post("/api/closing/batches/open", json={"question_id": "Q99"}).status_code == 404)
+
+    # 报告生成期间继续更正与回填
+    a10 = client.post("/api/qc/correct", json={
+        "household_id": "HH-010", "question_id": "Q03", "value": "normal",
+        "operator": "质检-李", "reason": "前题更正：表已恢复"}).json()["audit"]["audit_id"]
+    bf2 = client.post("/api/backfill", json={"credential": c2, "value": "pending", "investigator": "王调查员"})
+    check("G7 开批后 HH-002 凭据回填成功", bf2.status_code == 200 and bf2.json()["ok"] is True, bf2.text)
+    a2 = bf2.json()["audit_id"]
+    check("G8 窗口流水号均大于开批起点", a10 > start_seq and a2 > start_seq, f"{a10=} {a2=} {start_seq=}")
+
+    r = client.post(f"/api/closing/batches/{bno}/close")
+    check("G9 结批 200 且首次生成 reused=false", r.status_code == 200
+          and r.json()["reused"] is False, r.text)
+    rep = r.json()["report"]
+    check("G10 三分类户数 1/1/1（未答 HH-020 / 已答 HH-002 / 退出 HH-010）",
+          rep["counts"] == {"total": 3, "due_unanswered": 1, "due_answered": 1, "not_responding": 1},
+          str(rep["counts"]))
+    rows = {h["household_id"]: h for h in rep["households"]}
+    check("G11 HH-002 该答且已答，末笔流水=回填号/来源 backfill",
+          rows["HH-002"]["category"] == "due_answered"
+          and rows["HH-002"]["last_transition_seq"] == a2
+          and rows["HH-002"]["last_transition_source"] == "backfill",
+          str(rows["HH-002"]))
+    check("G12 HH-010 按规则不再应答，末笔流水=前题更正号/来源 qc_correction",
+          rows["HH-010"]["category"] == "not_responding"
+          and rows["HH-010"]["last_transition_seq"] == a10
+          and rows["HH-010"]["last_transition_source"] == "qc_correction",
+          str(rows["HH-010"]))
+    check("G13 HH-020 状态没变过：流水号与来源均为 null",
+          rows["HH-020"]["category"] == "due_unanswered"
+          and rows["HH-020"]["last_transition_seq"] is None
+          and rows["HH-020"]["last_transition_source"] is None
+          and rows["HH-020"]["transition_trail"] == [],
+          str(rows["HH-020"]))
+    sha1 = r.json()["batch"]["report_sha256"]
+    check("G14 报告 SHA256 为 64 位", bool(sha1) and len(sha1) == 64, sha1)
+
+    # 幂等：再次结批 / 凭批号查询返回同一原报告
+    r2 = client.post(f"/api/closing/batches/{bno}/close")
+    check("G15 再次结批 reused=true 且报告逐字节语义一致",
+          r2.status_code == 200 and r2.json()["reused"] is True and r2.json()["report"] == rep
+          and r2.json()["batch"]["report_sha256"] == sha1, r2.text)
+    g = client.get(f"/api/closing/batches/{bno}")
+    check("G16 凭批号查询返回原报告且状态 closed",
+          g.status_code == 200 and g.json()["report"] == rep
+          and g.json()["batch"]["status"] == "closed", g.text[:200])
+
+    # 结批后改答案 + 换规则，原报告不变
+    client.post("/api/qc/correct", json={
+        "household_id": "HH-010", "question_id": "Q03", "value": "faulty", "operator": "质检-王"})
+    from app.seed import build_demo_bundle
+
+    bundle = build_demo_bundle().model_dump()
+    for rule in bundle["rules"]:
+        if rule["target_question_id"] == "Q04":
+            rule["trigger_option"] = "normal"  # 后续换规则
+    client.post("/api/admin/import/bundle", json=bundle)
+    r3 = client.post(f"/api/closing/batches/{bno}/close")
+    check("G17 结批后改答案并换规则，再次结批仍返回原报告",
+          r3.json()["reused"] is True and r3.json()["report"] == rep
+          and r3.json()["batch"]["report_sha256"] == sha1, r3.text[:200])
+
+    # 失败可重试：注入一次 build_report 异常
+    import app.closing as closing_mod
+
+    bno2 = client.post("/api/closing/batches/open", json={"question_id": "Q11"}).json()["batch"]["batch_no"]
+    real_build = closing_mod.build_report
+    injected = {"n": 0}
+
+    def _flaky(db, batch):  # noqa: ANN001
+        injected["n"] += 1
+        if injected["n"] == 1:
+            raise RuntimeError("selftest 注入结批失败")
+        return real_build(db, batch)
+
+    closing_mod.build_report = _flaky
+    rf = client.post(f"/api/closing/batches/{bno2}/close")
+    gf = client.get(f"/api/closing/batches/{bno2}").json()["batch"]
+    check("G18 结批异常 -> 500 CLOSE_FAILED 且批次置 failed 可重试",
+          rf.status_code == 500 and rf.json()["error"]["code"] == "CLOSE_FAILED"
+          and gf["status"] == "failed" and gf["close_attempts"] == 1
+          and "注入结批失败" in (gf["last_error"] or ""), rf.text[:200])
+    closing_mod.build_report = real_build
+    rr = client.post(f"/api/closing/batches/{bno2}/close")
+    gr = client.get(f"/api/closing/batches/{bno2}").json()["batch"]
+    # Q11 为无条件题：HH-009（种子漏答）与本节目导入的 HH-020（只有 Q01-Q03）都在队列
+    q11_rows = rr.json()["report"]["households"]
+    check("G19 重试结批成功（Q11 队列 HH-009/HH-020 均该答未答 = 2 户）",
+          rr.status_code == 200 and rr.json()["report"]["counts"]["due_unanswered"] == 2
+          and {h["household_id"] for h in q11_rows} == {"HH-009", "HH-020"}
+          and all(h["last_transition_seq"] is None for h in q11_rows)
+          and gr["status"] == "closed" and gr["close_attempts"] == 2, rr.text[:300])
+    check("G20 不存在批号查询/结批 -> 404 CLOSING_BATCH_NOT_FOUND",
+          client.get("/api/closing/batches/CB-nope").status_code == 404
+          and client.post("/api/closing/batches/CB-nope/close").status_code == 404)
+    lst = client.get("/api/closing/batches").json()
+    check("G21 批次列表可查且含本批", lst["count"] >= 2
+          and any(b["batch_no"] == bno for b in lst["batches"]), str(lst)[:200])
 
     section("自测汇总")
     print(f"PASS={PASS}  FAIL={FAIL}")

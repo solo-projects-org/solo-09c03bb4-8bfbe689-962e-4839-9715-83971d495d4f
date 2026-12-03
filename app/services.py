@@ -475,6 +475,7 @@ def correct_answer(db: Session, payload: CorrectIn) -> dict[str, Any]:
 
     changed = True
     old_value: str | None = None
+    audit_row: models.AnswerAudit | None = None
     if ans is None:
         ans = models.Answer(
             household_id=payload.household_id,
@@ -503,19 +504,18 @@ def correct_answer(db: Session, payload: CorrectIn) -> dict[str, Any]:
             new_version = ans.version
 
     if changed:
-        db.add(
-            models.AnswerAudit(
-                household_id=payload.household_id,
-                question_id=payload.question_id,
-                old_value=old_value,
-                new_value=payload.value,
-                source="qc_correction",
-                operator=operator,
-                reason=payload.reason,
-                version=new_version,
-                changed_at=now,
-            )
+        audit_row = models.AnswerAudit(
+            household_id=payload.household_id,
+            question_id=payload.question_id,
+            old_value=old_value,
+            new_value=payload.value,
+            source="qc_correction",
+            operator=operator,
+            reason=payload.reason,
+            version=new_version,
+            changed_at=now,
         )
+        db.add(audit_row)
     db.commit()
     db.refresh(ans)
 
@@ -524,6 +524,7 @@ def correct_answer(db: Session, payload: CorrectIn) -> dict[str, Any]:
         "changed": changed,
         "answer": answer_dict(ans),
         "audit": {
+            "audit_id": audit_row.id if audit_row is not None else None,
             "old_value": old_value,
             "new_value": payload.value,
             "version": new_version,
@@ -670,19 +671,18 @@ def backfill(db: Session, payload: BackfillIn) -> dict[str, Any]:
     )
     db.add(ans)
     db.flush()
-    db.add(
-        models.AnswerAudit(
-            household_id=hh_id,
-            question_id=q.id,
-            old_value=None,
-            new_value=value,
-            source="backfill",
-            operator=operator,
-            reason=f"凭据 {ticket.credential[:12]}… 补访回填",
-            version=1,
-            changed_at=now,
-        )
+    audit_row = models.AnswerAudit(
+        household_id=hh_id,
+        question_id=q.id,
+        old_value=None,
+        new_value=value,
+        source="backfill",
+        operator=operator,
+        reason=f"凭据 {ticket.credential[:12]}… 补访回填",
+        version=1,
+        changed_at=now,
     )
+    db.add(audit_row)
     ticket.status = "filled"
     ticket.filled_at = now
     ticket.backfill_value = value
@@ -695,6 +695,7 @@ def backfill(db: Session, payload: BackfillIn) -> dict[str, Any]:
     return {
         "ok": True,
         "message": "回填成功，该户本题补访完成",
+        "audit_id": audit_row.id,
         "answer": answer_dict(ans),
         "ticket": ticket_dict(ticket),
         "path_verified": snapshot,
@@ -764,6 +765,13 @@ def stats(db: Session) -> dict[str, Any]:
         .group_by(models.Answer.source)
         .all()
     )
+    closing_total = db.query(func.count(models.ClosingBatch.batch_no)).scalar() or 0
+    closing_closed = (
+        db.query(func.count(models.ClosingBatch.batch_no))
+        .filter(models.ClosingBatch.status == "closed")
+        .scalar()
+        or 0
+    )
     return {
         "questions": count(models.Question),
         "skip_rules": count(models.SkipRule),
@@ -774,4 +782,6 @@ def stats(db: Session) -> dict[str, Any]:
         "tickets_total": count(models.FollowupTicket),
         "tickets_by_status": ticket_status,
         "audit_events": count(models.AnswerAudit),
+        "closing_batches": closing_total,
+        "closing_reports": closing_closed,
     }
