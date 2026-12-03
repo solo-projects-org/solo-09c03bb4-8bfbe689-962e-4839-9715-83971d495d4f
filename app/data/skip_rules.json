@@ -1,0 +1,44 @@
+[
+  {
+    "target_question_id": "Q02",
+    "predecessor_question_id": "Q01",
+    "trigger_option": "central",
+    "note": "仅 Q01 答『集中供暖』时，Q02 才该答"
+  },
+  {
+    "target_question_id": "Q03",
+    "predecessor_question_id": "Q02",
+    "trigger_option": "meter",
+    "note": "仅 Q02 答『按热量表计量收费』时，Q03 才该答"
+  },
+  {
+    "target_question_id": "Q04",
+    "predecessor_question_id": "Q03",
+    "trigger_option": "faulty",
+    "note": "仅 Q03 答『故障/读数异常』时，Q04 才该答；路径 Q04←Q03←Q02←Q01"
+  },
+  {
+    "target_question_id": "Q05",
+    "predecessor_question_id": "Q01",
+    "trigger_option": "gas",
+    "note": "仅 Q01 答『燃气自采暖』时，Q05 才该答"
+  },
+  {
+    "target_question_id": "Q06",
+    "predecessor_question_id": "Q05",
+    "trigger_option": "wall_hung",
+    "note": "仅 Q05 答『燃气壁挂炉』时，Q06 才该答；路径 Q06←Q05←Q01"
+  },
+  {
+    "target_question_id": "Q07",
+    "predecessor_question_id": "Q01",
+    "trigger_option": "electric",
+    "note": "仅 Q01 答『电采暖』时，Q07 才该答"
+  },
+  {
+    "target_question_id": "Q08",
+    "predecessor_question_id": "Q07",
+    "trigger_option": "heater",
+    "note": "仅 Q07 答『电暖器/电地暖』时，Q08 才该答；路径 Q08←Q07←Q01"
+  }
+]

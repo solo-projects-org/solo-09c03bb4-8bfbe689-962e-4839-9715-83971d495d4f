@@ -1,0 +1,83 @@
+{
+  "households": [
+    {"id": "HH-001", "anon_label": "匿名户-001"},
+    {"id": "HH-002", "anon_label": "匿名户-002"},
+    {"id": "HH-003", "anon_label": "匿名户-003"},
+    {"id": "HH-004", "anon_label": "匿名户-004"},
+    {"id": "HH-005", "anon_label": "匿名户-005"},
+    {"id": "HH-006", "anon_label": "匿名户-006"},
+    {"id": "HH-007", "anon_label": "匿名户-007"},
+    {"id": "HH-008", "anon_label": "匿名户-008"},
+    {"id": "HH-009", "anon_label": "匿名户-009"},
+    {"id": "HH-010", "anon_label": "匿名户-010"}
+  ],
+  "answers": [
+    {"household_id": "HH-001", "question_id": "Q01", "value": "central"},
+    {"household_id": "HH-001", "question_id": "Q02", "value": "area"},
+    {"household_id": "HH-001", "question_id": "Q10", "value": "s3"},
+    {"household_id": "HH-001", "question_id": "Q11", "value": "yes"},
+    {"household_id": "HH-001", "question_id": "Q12", "value": "r1000_3000"},
+
+    {"household_id": "HH-002", "question_id": "Q01", "value": "central"},
+    {"household_id": "HH-002", "question_id": "Q02", "value": "meter"},
+    {"household_id": "HH-002", "question_id": "Q03", "value": "faulty"},
+    {"household_id": "HH-002", "question_id": "Q10", "value": "s2"},
+    {"household_id": "HH-002", "question_id": "Q11", "value": "partial"},
+    {"household_id": "HH-002", "question_id": "Q12", "value": "r3000_5000"},
+    {"_comment": "HH-002 的 Q04（故障报修）应答未答，是领单与回填主场景；Q10 为跳题路径外无关题"},
+
+    {"household_id": "HH-003", "question_id": "Q01", "value": "central"},
+    {"household_id": "HH-003", "question_id": "Q02", "value": "meter"},
+    {"household_id": "HH-003", "question_id": "Q03", "value": "faulty"},
+    {"household_id": "HH-003", "question_id": "Q04", "value": "not_reported"},
+    {"household_id": "HH-003", "question_id": "Q10", "value": "s4"},
+    {"household_id": "HH-003", "question_id": "Q11", "value": "no"},
+    {"household_id": "HH-003", "question_id": "Q12", "value": "r3000_5000"},
+
+    {"household_id": "HH-004", "question_id": "Q01", "value": "central"},
+    {"household_id": "HH-004", "question_id": "Q02", "value": "meter"},
+    {"household_id": "HH-004", "question_id": "Q03", "value": "normal"},
+    {"household_id": "HH-004", "question_id": "Q10", "value": "s2"},
+    {"household_id": "HH-004", "question_id": "Q11", "value": "yes"},
+    {"household_id": "HH-004", "question_id": "Q12", "value": "r1000_3000"},
+
+    {"household_id": "HH-005", "question_id": "Q01", "value": "central"},
+    {"household_id": "HH-005", "question_id": "Q02", "value": "unknown"},
+    {"household_id": "HH-005", "question_id": "Q10", "value": "s1"},
+    {"household_id": "HH-005", "question_id": "Q11", "value": "no"},
+    {"household_id": "HH-005", "question_id": "Q12", "value": "lt1000"},
+
+    {"household_id": "HH-006", "question_id": "Q01", "value": "gas"},
+    {"household_id": "HH-006", "question_id": "Q05", "value": "wall_hung"},
+    {"household_id": "HH-006", "question_id": "Q10", "value": "s3"},
+    {"household_id": "HH-006", "question_id": "Q11", "value": "yes"},
+    {"household_id": "HH-006", "question_id": "Q12", "value": "r3000_5000"},
+    {"_comment": "HH-006 的 Q06（燃气设备安检维护）应答未答"},
+
+    {"household_id": "HH-007", "question_id": "Q01", "value": "gas"},
+    {"household_id": "HH-007", "question_id": "Q05", "value": "stove"},
+    {"household_id": "HH-007", "question_id": "Q10", "value": "s2"},
+    {"household_id": "HH-007", "question_id": "Q11", "value": "partial"},
+    {"household_id": "HH-007", "question_id": "Q12", "value": "r1000_3000"},
+
+    {"household_id": "HH-008", "question_id": "Q01", "value": "electric"},
+    {"household_id": "HH-008", "question_id": "Q07", "value": "heater"},
+    {"household_id": "HH-008", "question_id": "Q10", "value": "s4"},
+    {"household_id": "HH-008", "question_id": "Q11", "value": "no"},
+    {"household_id": "HH-008", "question_id": "Q12", "value": "r1000_3000"},
+    {"_comment": "HH-008 的 Q08（电暖器使用时长）应答未答，用于非法选项校验"},
+
+    {"household_id": "HH-009", "question_id": "Q01", "value": "coal"},
+    {"household_id": "HH-009", "question_id": "Q10", "value": "s4"},
+    {"household_id": "HH-009", "question_id": "Q12", "value": "lt1000"},
+    {"_comment": "HH-009 为散煤户，无 Conditional 子题；Q11 为无条件题但漏答，用于无条件题领单/回填"},
+
+    {"household_id": "HH-010", "question_id": "Q01", "value": "central"},
+    {"household_id": "HH-010", "question_id": "Q02", "value": "meter"},
+    {"household_id": "HH-010", "question_id": "Q03", "value": "faulty"},
+    {"household_id": "HH-010", "question_id": "Q10", "value": "s3"},
+    {"household_id": "HH-010", "question_id": "Q11", "value": "yes"},
+    {"household_id": "HH-010", "question_id": "Q12", "value": "gt5000"},
+    {"_comment": "HH-010 的 Q04 应答未答；领单后 QC 更正其路径前题 Q03，用于凭据失效退回场景"}
+  ]
+}
